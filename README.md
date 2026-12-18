@@ -20,4 +20,4 @@ For developers maintaining this plugin:
 - [`mapping-pest-to-TextMate.md`](docs/mapping-pest-to-TextMate.md): Guide for translating PEST grammar rules to TextMate syntax patterns (use this with your favorite AI editor)
 
 ## Issues
-Report issues on [github](https://github.com/typedb-osi/typeql-plugin-vscode) or [Discord](https://vaticle.com/discord) #troubleshooting.
+Report issues on [github](https://github.com/typedb-osi/typeql-plugin-vscode) or [Discord](https://typedb.com/discord) #troubleshooting.

@@ -4,7 +4,7 @@ This guide explains how to translate TypeQL's PEST grammar rules into TextMate l
 
 ## Grammar Reference Source
 
-The file `grammar-reference.pest` in the `typeql-plugin-vscode/syntaxes/` directory is a copy of the official TypeQL PEST grammar from:
+The file `grammar-reference.pest` in the `docs/` directory is a copy of the official TypeQL PEST grammar from:
 ```
 https://github.com/typedb/typeql/blob/master/rust/parser/typeql.pest
 ```

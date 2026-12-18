@@ -6,6 +6,18 @@
 	],
 	"patterns": [
 		{
+			"include": "#comment"
+		},
+		{
+			"include": "#string-double-quoted"
+		},
+		{
+			"include": "#string-single-quoted"
+		},
+		{
+			"include": "#variables"
+		},
+		{
 			"include": "#storage"
 		},
 		{
@@ -15,22 +27,7 @@
 			"include": "#support"
 		},
 		{
-			"include": "#string-double-quoted"
-		},	
-		{
-			"include": "#string-single-quoted"
-		},	
-		{
-			"include": "#escaped-char"
-		},
-		{
 			"include": "#constant"
-		},
-		{
-			"include": "#variables"
-		},
-		{
-			"include": "#comment"
 		}
 	],
 	"repository": {
@@ -38,11 +35,11 @@
 			"patterns": [
 				{
 					"name": "storage.type.tql",
-					"match": "\\b(entity|attribute|relation|role|struct)(?!-)\\b"
+					"match": "(?<![\\w$@-])(?:entity|attribute|relation|role|struct)(?![\\w-])"
 				},
 				{
 					"name": "storage.modifier.tql",
-					"match": "\\b(string|double|boolean|datetime|datetime-tz|date|duration|decimal|integer)(?!-)\\b"
+					"match": "(?<![\\w$@-])(?:string|double|boolean|datetime-tz|datetime|date|duration|decimal|integer)(?![\\w-])"
 				}
 			]
 		},
@@ -50,27 +47,27 @@
 			"patterns": [
 				{
 					"name": "keyword.control.tql",
-					"match": "\\b(define|undefine|redefine|match|fetch|insert|put|update|delete|offset|limit|group|sort|select|require|reduce|distinct|asc|desc|abstract|as|iid|type|isa|isa!|sub|sub!|owns|has|plays|relates|value|regex|fun|return|let|in|struct|of|from|first|last|check)(?!-)\\b"
+					"match": "(?<![\\w$@-])(?:with|given|match|fetch|define|undefine|redefine|insert|put|update|delete|end|select|sort|offset|limit|require|distinct|reduce|groupby|asc|desc|fun|return|first|last|check|sub!|sub|isa!|isa|owns|plays|relates|alias|as|label|value|iid|has|links|of|from|isset|is|let|in)(?![\\w-])"
 				},
 				{
 					"name": "keyword.operator.words.tql",
-					"match": "\\b(or|not|try|like|is|contains)\\b"
+					"match": "(?<![\\w$@-])(?:or|not|try|if|then|like|contains)(?![\\w-])"
 				},
 				{
 					"name": "keyword.operator.characters.tql",
-					"match": ">=|<=|>|<|==|=|!=|\\+|-|\\*|/|\\^|%|\\.\\.|->|\\?"
+					"match": "==|!=|>=|<=|->|\\.\\.|::|[<>=+*/^%?]|(?<=\\s)-(?=\\s)"
 				},
 				{
 					"name": "keyword.annotations.tql",
-					"match": "(@abstract|@cascade|@distinct|@key|@independent|@unique|@card|@range|@regex|@subkey|@values)\\b"
+					"match": "@(?:abstract|cascade|distinct|independent|key|unique|card|doc|meta|range|regex|subkey|values)(?![\\w-])"
 				}
 			]
 		},
 		"support": {
 			"patterns": [
 				{
-					"name":"support.function.tql",
-					"match":"\\b(count|sum|max|min|mean|median|std|list|abs|ceil|floor|round|length|check|first|last)(?!-)\\b"
+					"name": "support.function.tql",
+					"match": "(?<![\\w$@-])(?:count|sum|max|min|mean|median|std|list|abs|ceil|floor|round|len)(?![\\w-])"
 				}
 			]
 		},
@@ -94,27 +91,35 @@
 			],
 			"name": "string.tql"
 		},
-		"escaped-char" : {
+		"escaped-char": {
 			"name": "constant.character.escape.tql",
-			"patterns": [
-				{
-					"match": "\\\\(x\\h{2}|n|r|t|0|\"|''|\\\\|u\\{\\h{1,6}\\})"
-				}
-			]
+			"match": "\\\\."
 		},
 		"constant": {
 			"patterns": [
 				{
-					"name":"constant.language.tql",
-					"match":"\\b(true|false)(?!-)\\b"
+					"name": "constant.language.tql",
+					"match": "(?<![\\w$@-])(?:true|false)(?![\\w-])"
 				},
 				{
-					"name":"constant.numeric.tql",
-					"match": "[-+]?\\d+(\\.\\d+)?"
+					"name": "constant.numeric.tql",
+					"match": "(?<![\\w$-])(?:\\d{4}|[+-]\\d+)-[01]\\d-[0-3]\\d(?:T[0-2]\\d:[0-5]\\d(?::[0-6]\\d(?:\\.\\d{1,9})?)?(?:Z|[+-][0-2]\\d(?::?[0-5]\\d)?| [A-Z][\\w+-]*(?:/[A-Z][\\w+-]*){0,2})?)?(?![\\w-])"
+				},
+				{
+					"name": "constant.numeric.tql",
+					"match": "(?<![\\w$-])P(?:\\d+W|(?=\\d|T\\d)(?:\\d+Y)?(?:\\d+M)?(?:\\d+D)?(?:T(?:\\d+H)?(?:\\d+M)?(?:\\d+(?:\\.\\d+)?S)?)?)(?![\\w-])"
+				},
+				{
+					"name": "constant.numeric.tql",
+					"match": "(?<![\\w$-])0x[0-9a-fA-F]+(?![\\w-])"
+				},
+				{
+					"name": "constant.numeric.tql",
+					"match": "(?<![\\w$-])[-+]?\\d+(?:\\.\\d+)?(?:[eE][-+]?\\d+)?(?:dec)?(?![\\w-])"
 				}
 			]
 		},
-		"variables": {			
+		"variables": {
 			"patterns": [
 				{
 					"match": "\\$[\\w-]+",

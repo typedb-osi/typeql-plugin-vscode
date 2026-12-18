@@ -1,5 +1,5 @@
 /*
- * Copied from https://github.com/typedb/typeql/blob/master/rust/parser/typeql.pest
+ * Copied from https://github.com/typedb/typeql/blob/master/rust/parser/typeql.pest (TypeQL 3.15.0)
  * What's in this file is what the TextMate grammar is based on,
  * so if the PEST grammar is updated, this file should be updated as well.
  * And, you'll be able to see the diff with AI to help you keep the TextMate grammar in sync.
@@ -10,20 +10,26 @@
  */
 
 eof_query = { SOI ~ query ~ EOI }
+query_prefix = { SOI ~ query }
 eof_label = { SOI ~ label ~ EOI }
 eof_definition_function = { SOI ~ definition_function ~ EOI }
 eof_definition_struct = { SOI ~ definition_struct ~ EOI }
+eof_value = { SOI ~ value_literal ~ EOI }
 
 // TYPEQL QUERY LANGUAGE =======================================================
 
-query = { query_schema | query_pipeline_preambled }
+query = { query_structure ~ query_end? }
+query_structure = { query_schema | query_pipeline_preambled }
+query_end = { END ~ SEMICOLON }
 
 // QUERY PIPELINES =============================================================
 
 query_pipeline_preambled = { preamble* ~ query_pipeline }
-query_pipeline = { query_stage+ ~ query_stage_terminal? }
+query_pipeline = { query_stage_given? ~ query_stage+ ~ query_stage_terminal? }
 
 preamble = { WITH ~ definition_function }
+
+query_stage_given = { GIVEN ~ pipeline_arguments ~ SEMICOLON }
 
 query_stage = { clause_match | clause_insert | clause_put | clause_update | clause_delete | operator_stream }
 
@@ -31,37 +37,33 @@ query_stage_terminal = { clause_fetch ~ SEMICOLON }
 
 clause_match = { MATCH ~ patterns }
 
-clause_insert = { INSERT ~ ( statement_thing ~ SEMICOLON | statement_assignment ~ SEMICOLON )+ }
-clause_put = { PUT ~ ( statement_thing ~ SEMICOLON )+ }
-clause_update = { UPDATE ~ ( statement_thing ~ SEMICOLON )+ }
+clause_insert = { INSERT ~ write_patterns }
+clause_put = { PUT ~ write_patterns }
+clause_update = { UPDATE ~ write_patterns }
 
-clause_delete = { DELETE ~ ( statement_deletable ~ SEMICOLON )+ }
+clause_delete = { DELETE ~ delete_patterns }
 
 // STREAM OPERATORS  ===========================================================
 
 operator_stream = { operator_select | operator_sort | operator_distinct | operator_offset | operator_limit | operator_require | operator_reduce }
 
 operator_select = { SELECT ~ vars ~ SEMICOLON }
-operator_sort = { SORT ~ var_order ~ ( COMMA ~ var_order )* ~ SEMICOLON }
+operator_sort = { SORT ~ var_order ~ ( COMMA ~ var_order )* ~ COMMA? ~ SEMICOLON }
 operator_offset = { OFFSET ~ integer_literal ~ SEMICOLON }
 operator_limit = { LIMIT ~ integer_literal ~ SEMICOLON }
 operator_require = { REQUIRE ~ vars ~ SEMICOLON }
 operator_distinct = { DISTINCT ~ SEMICOLON }
-operator_reduce = { REDUCE ~ reduce_assign ~ ( COMMA ~ reduce_assign )* ~ (GROUPBY ~ vars )? ~ SEMICOLON }
+operator_reduce = { REDUCE ~ reduce_assign ~ ( COMMA ~ reduce_assign )* ~ COMMA? ~ ( GROUPBY ~ vars )? ~ SEMICOLON }
 
 var_order = { var ~ ORDER? }
-reduce_assign = { (reduce_assignment_var ~ ASSIGN ~ reducer) }
+reduce_assign = { ( assignment_var ~ ASSIGN ~ reducer ) }
 
-reduce_assignment_var = { var_optional | var }
 reducer = { COUNT ~ ( PAREN_OPEN ~ var ~ PAREN_CLOSE )?
-          | MAX ~ PAREN_OPEN ~ var ~ PAREN_CLOSE
-          | MIN ~ PAREN_OPEN ~ var ~ PAREN_CLOSE
-          | MEAN ~ PAREN_OPEN ~ var ~ PAREN_CLOSE
-          | MEDIAN ~ PAREN_OPEN ~ var ~ PAREN_CLOSE
-          | STD ~ PAREN_OPEN ~ var ~ PAREN_CLOSE
-          | SUM ~ PAREN_OPEN ~ var ~ PAREN_CLOSE
-          | LIST ~ PAREN_OPEN ~ var ~ PAREN_CLOSE
+          | reducer_stat ~ PAREN_OPEN ~ var ~ PAREN_CLOSE
+          | reducer_collect ~ PAREN_OPEN ~ var ~ PAREN_CLOSE
           }
+reducer_stat = { MAX | MIN | MEAN | MEDIAN | STD | SUM }
+reducer_collect = { LIST }
 
 // QUERY PATTERNS ==============================================================
 
@@ -73,14 +75,28 @@ pattern_disjunction = { CURLY_OPEN ~ patterns ~ CURLY_CLOSE ~ ( OR ~ CURLY_OPEN 
 pattern_negation = { NOT ~ CURLY_OPEN ~ patterns ~ CURLY_CLOSE }
 pattern_try = { TRY ~ CURLY_OPEN ~ patterns ~ CURLY_CLOSE }
 
+write_patterns = { ( write_pattern ~ SEMICOLON )+ }
+write_pattern = { statement | pattern_try | write_pattern_if }
+write_pattern_if = { write_if_clause ~ THEN ~ CURLY_OPEN ~ write_patterns ~ CURLY_CLOSE }
+write_if_clause = { IF ~ CURLY_OPEN ~ ( write_condition ~ SEMICOLON )+ ~ CURLY_CLOSE }
+write_condition = { statement_isset | statement_comparison | var ~ isa_constraint }
+
 // STATEMENTS ==================================================================
 
-statement = { statement_single | statement_type | statement_thing }
+statement = { statement_assignment
+            | statement_in
+            | statement_isset
+            | statement_thing_basic
+            | statement_is
+            | statement_type
+            | statement_comparison
+            | statement_thing_relation_anonymous
+            }
 
 // TYPE STATEMENTS =============================================================
 
-statement_type = { kind ~ type_ref ~ ( type_constraint ~ ( COMMA ~ type_constraint )* ~ COMMA? )?
-                 | type_ref ~ type_constraint ~ ( COMMA ~ type_constraint )* ~ COMMA?
+statement_type = { kind ~ type_ref ~ ( COMMA? ~ type_constraint ~ ( COMMA ~ type_constraint )* ~ COMMA? )?
+                 | type_ref ~ COMMA? ~ type_constraint ~ ( COMMA ~ type_constraint )* ~ COMMA?
                  }
 type_constraint = { type_constraint_base ~ annotations? }
 type_constraint_base = { sub_constraint | value_type_constraint | label_constraint
@@ -93,20 +109,18 @@ label_constraint = { LABEL ~ ( label_scoped | label ) }
 owns_constraint = { OWNS ~ type_ref_list
                   | OWNS ~ type_ref
                   }
-relates_constraint = { RELATES ~ type_ref_list
+relates_constraint = { RELATES ~ type_ref_list ~ ( AS ~ type_ref_list )?
                      | RELATES ~ type_ref ~ ( AS ~ type_ref )?
                      }
 plays_constraint = { PLAYS ~ type_ref }
 
 // THING STATEMENTS ============================================================
-statement_thing = { var ~ COMMA? ~ thing_constraint_list
-                  | thing_relation_anonymous ~ (COMMA? ~ thing_constraint_list)?
-                  }
-thing_relation_anonymous = { type_ref? ~ relation }
-thing_constraint_list = {thing_constraint ~ (COMMA ~ thing_constraint)* ~ COMMA?}
+statement_thing_basic = { var ~ COMMA? ~ thing_constraint_list }
+statement_thing_relation_anonymous = { !reserved ~ type_ref? ~ relation ~ ( COMMA? ~ thing_constraint_list )? }
+thing_constraint_list = {thing_constraint ~ ( COMMA ~ thing_constraint )* ~ COMMA?}
 
 thing_constraint = { isa_constraint | iid_constraint | has_constraint | links_constraint }
-isa_constraint = { ISA_ ~ type_ref ~ (relation | expression  | value_literal | expression_struct | comparison)? }
+isa_constraint = { ISA_ ~ type_ref ~ ( relation | comparison | expression | value_literal | expression_struct )? }
 iid_constraint = { IID ~ iid_value }
 has_constraint = { HAS ~ type_ref_list ~ ( comparison | expression_list | var )
                  | HAS ~ type_ref ~ ( comparison | expression_value | var )
@@ -120,23 +134,28 @@ role_player = { type_ref_list ~ COLON ~ var
               | var
               }
 
+
+delete_patterns = { ( delete_pattern ~ SEMICOLON )+ }
+delete_pattern = { statement_deletable | pattern_if_deletable | pattern_try_deletable }
 statement_deletable = { HAS? ~ var ~ OF ~ var
                       | LINKS? ~ relation ~ OF ~ var
                       | var
                       }
 
+pattern_try_deletable = { TRY ~ CURLY_OPEN ~ delete_patterns ~ CURLY_CLOSE }
+pattern_if_deletable = { write_if_clause ~ THEN ~ CURLY_OPEN ~ delete_patterns ~ CURLY_CLOSE }
+
 // SINGLE STATEMENTS ===========================================================
 
-statement_single = { statement_is | statement_comparison | statement_assignment | statement_in }
-
 statement_is = { var ~ IS ~ var }
+statement_isset = { ISSET ~ vars }
 statement_comparison = { expression_value ~ comparison }
 statement_assignment = { LET ~ assignment_left ~ ASSIGN ~ expression }
 assignment_left = { vars_assignment | struct_destructor }
 statement_in = { LET ~ vars_assignment ~ IN ~ ( expression_function | expression_list ) }
 
-vars_assignment = { var_assignment ~ ( COMMA ~ var_assignment )* ~ COMMA? }
-var_assignment = { var_optional | var }
+vars_assignment = { assignment_var ~ ( COMMA ~ assignment_var )* ~ COMMA? }
+assignment_var = ${ var_optional | var }
 
 comparison = { comparator ~ expression_value }
 comparator = { EQ | NEQ | GTE | GT | LTE | LT | CONTAINS | LIKE }
@@ -146,21 +165,22 @@ comparator = { EQ | NEQ | GTE | GT | LTE | LT | CONTAINS | LIKE }
 expression = { expression_list | expression_value }
 
 expression_value = { expression_base ~ ( expression_operator ~ expression_base )* }
-expression_base = { expression_list_index | expression_parenthesis | expression_function | value_literal | var }
+expression_base = { expression_list_index | expression_parenthesis | expression_function | value_literal | var_or_propagate_optional | label_scoped | label }
 
 expression_operator = _{ POWER | TIMES | DIVIDE | MODULO | PLUS | MINUS }
 expression_parenthesis = { PAREN_OPEN ~ expression_value ~ PAREN_CLOSE }
 
-expression_list_index = { var ~ list_index }
+expression_list_index = { var_or_propagate_optional ~ list_index }
 list_index = { SQ_BRACKET_OPEN ~ expression_value ~ SQ_BRACKET_CLOSE }
 
 expression_function = { expression_function_name ~ PAREN_OPEN ~ expression_arguments? ~ PAREN_CLOSE }
-expression_function_name = { builtin_func_name | identifier }
+expression_function_name = { namespaced_identifier | builtin_func_name | identifier }
+namespaced_identifier = { identifier ~ (NAMESPACE_SEP ~ identifier)+ } // Plain identifiers could be namespaced
 expression_arguments = { expression ~ ( COMMA ~ expression )* ~ COMMA? }
 
 expression_list = { expression_list_subrange | expression_list_new }
 expression_list_new = { SQ_BRACKET_OPEN ~ expression_value ~ ( COMMA ~ expression_value )* ~ COMMA? ~ SQ_BRACKET_CLOSE }
-expression_list_subrange = { var ~ list_range }
+expression_list_subrange = { var_or_propagate_optional ~ list_range }
 list_range = { SQ_BRACKET_OPEN ~ expression_value ~ DOUBLE_DOT ~ expression_value ~ SQ_BRACKET_CLOSE }
 
 expression_struct = { CURLY_OPEN ~ struct_key ~ COLON ~ struct_value ~ CURLY_CLOSE }
@@ -182,10 +202,10 @@ fetch_list = { SQ_BRACKET_OPEN ~ fetch_stream ~ SQ_BRACKET_CLOSE }
 
 fetch_stream = { expression_function | function_block | query_pipeline | fetch_attribute }
 
-fetch_single = { PAREN_OPEN? ~ ( fetch_attribute | expression | function_block ) ~ PAREN_CLOSE? }
+fetch_single = { PAREN_OPEN? ~ ( function_block | fetch_attribute | expression ) ~ PAREN_CLOSE? }
 
-fetch_attribute = { var_named ~ DOT ~ ( label_list | label ) }
-fetch_attributes_all = { var_named ~ DOT ~ STAR }
+fetch_attribute = { var_or_propagate_optional ~ DOT ~ ( label_list | label ) }
+fetch_attributes_all = { var_or_propagate_optional ~ DOT ~ STAR }
 
 // SCHEMA QUERY ================================================================
 
@@ -195,12 +215,12 @@ query_schema = { query_define | query_undefine | query_redefine }
 
 query_define = { DEFINE ~ definables }
 
-definables = { definable+ }
+definables = { (!query_end ~ definable)* } // !query_end to avoid ambiguity
 definable = { ( definition_type ~ SEMICOLON ) | definition_function | definition_struct }
 
 // TYPE DEFINITION =============================================================
 
-definition_type = { kind? ~ label ~ COMMA? ~ ( ( annotations | type_capability ) ~ ( COMMA ~ type_capability )* ~ COMMA? )? }
+definition_type = { kind? ~ label ~ ( ( annotations |  COMMA? ~ type_capability ) ~ ( COMMA ~ type_capability )* ~ COMMA? )? }
 type_capability = { type_capability_base ~ annotations? }
 type_capability_base = { sub_declaration | value_type_declaration | alias_declaration
                        | owns_declaration | plays_declaration | relates_declaration
@@ -213,18 +233,18 @@ owns_declaration = { OWNS ~ label_list
                    | OWNS ~ label
                    }
 plays_declaration = { PLAYS ~ label_scoped }
-relates_declaration = { RELATES ~ label_list
+relates_declaration = { RELATES ~ label_list ~ ( AS ~ label_list )?
                       | RELATES ~ label ~ ( AS ~ label )?
                       }
 
 // FUNCTION DEFINITION =========================================================
 
-definition_function = { FUN ~ function_signature ~ COLON ~ function_block }
+definition_function = { FUN ~ function_signature ~ annotations? ~ COLON ~ function_block }
 
-function_signature = { identifier ~ PAREN_OPEN ~ function_arguments ~ PAREN_CLOSE ~ ARROW ~ function_output }
+function_signature = { identifier ~ PAREN_OPEN ~ pipeline_arguments ~ PAREN_CLOSE ~ ARROW ~ function_output }
 
-function_arguments = { ( function_argument ~ ( COMMA ~ function_argument )* ~ COMMA? )? }
-function_argument = { var ~ COLON ~ named_type_any }
+pipeline_arguments = { ( pipeline_argument ~ ( COMMA ~ pipeline_argument )* ~ COMMA? )? }
+pipeline_argument = { var ~ COLON ~ named_type_any }
 
 function_block = { query_stage+ ~ return_statement }
 
@@ -244,9 +264,9 @@ return_reduce_reduction = { CHECK
 
 // STRUCT DEFINITION ===========================================================
 
-definition_struct = { STRUCT ~ identifier ~ COLON ~ definition_struct_fields ~ SEMICOLON }
+definition_struct = { STRUCT ~ identifier ~ annotations? ~ COLON ~ definition_struct_fields ~ SEMICOLON }
 definition_struct_fields = { definition_struct_field ~ ( COMMA ~ definition_struct_field )* ~ COMMA? }
-definition_struct_field = { identifier ~ VALUE ~ struct_field_value_type }
+definition_struct_field = { identifier ~ VALUE ~ struct_field_value_type ~ annotations? }
 
 struct_field_value_type = { value_type_optional | value_type }
 
@@ -255,16 +275,17 @@ struct_destructor_value = { var | struct_destructor }
 
 // REDEFINE QUERY ==============================================================
 
-query_redefine = { REDEFINE ~ ( redefinable )+ }
-redefinable = { redefinable_type | definition_function }
-redefinable_type = { kind? ~ label ~ ( annotations | type_capability ) ~ SEMICOLON }
+query_redefine = { REDEFINE ~ ( redefinable )* }
+redefinable = { redefinable_label | redefinable_type | definition_function }
+redefinable_label = { (label_scoped | (kind? ~ label) ) ~ LABEL ~ label ~ SEMICOLON }
+redefinable_type = { kind? ~ label ~ COMMA? ~ ( annotations | type_capability ) ~ SEMICOLON }
 // TODO: add `redefine <person> label <new_person_label>
 
 // UNDEFINE QUERY ==============================================================
 
 query_undefine = { UNDEFINE ~ undefinables }
 
-undefinables = { ( undefinable ~ SEMICOLON )+ }
+undefinables = { ( !query_end ~ undefinable ~ SEMICOLON )* } // !query_end to avoid ambiguity
 undefinable = { undefine_from | undefine_function | undefine_struct | label }
 
 undefine_from = { undefine_annotation_from_capability
@@ -295,7 +316,7 @@ label_list = { label ~ SQ_BRACKET_OPEN ~ SQ_BRACKET_CLOSE }
 
 label_scoped = ${ label ~ COLON ~ label ~ WB } // fully qualified role type label
 
-identifier = @{ !reserved ~ IDENTIFIER_LABEL_H ~ IDENTIFIER_LABEL_T* ~ WB } // user defined type, function, struct, or struct field
+identifier = @{ IDENTIFIER_LABEL_H ~ IDENTIFIER_LABEL_T* ~ WB } // user defined type, function, struct, or struct field
 
 struct_key = { identifier }
 
@@ -303,9 +324,10 @@ iid_value = @{ "0x" ~ ASCII_HEX_DIGIT+ ~ WB }
 
 // VARIABLES ===================================================================
 
-vars = { var ~ ( COMMA ~ var )* }
+vars = { var ~ ( COMMA ~ var )* ~ COMMA? }
 
 var = ${ VAR_ANONYMOUS | var_named }
+var_or_propagate_optional = ${ var_optional | var }
 var_optional = ${ var ~ QUESTION }
 
 VAR_ANONYMOUS = @{ "$_" ~ WB }
@@ -341,6 +363,8 @@ annotation = { ANNOTATION_ABSTRACT
              | ANNOTATION_KEY
              | ANNOTATION_UNIQUE
              | annotation_card
+             | annotation_doc
+             | annotation_meta
              | annotation_range
              | annotation_regex
              | annotation_subkey
@@ -350,6 +374,9 @@ annotation = { ANNOTATION_ABSTRACT
 annotation_card = { ANNOTATION_CARD ~ PAREN_OPEN ~ ( cardinality_range | cardinality_exact ) ~ PAREN_CLOSE }
 cardinality_range = { integer_literal ~ DOUBLE_DOT ~ integer_literal? }
 cardinality_exact = { integer_literal }
+
+annotation_doc = { ANNOTATION_DOC ~ PAREN_OPEN ~ quoted_string_literal ~ PAREN_CLOSE }
+annotation_meta = { ANNOTATION_META ~ PAREN_OPEN ~ quoted_string_literal ~ COMMA ~ quoted_string_literal ~ PAREN_CLOSE }
 
 annotation_regex = { ANNOTATION_REGEX ~ PAREN_OPEN ~ quoted_string_literal ~ PAREN_CLOSE }
 annotation_subkey = { ANNOTATION_SUBKEY ~ PAREN_OPEN ~ identifier ~ PAREN_CLOSE }
@@ -363,8 +390,9 @@ range_full = { range_bound ~ DOUBLE_DOT ~ range_bound }
 range_bound = _{ value_literal }
 
 // TYPEQL SYNTAX KEYWORDS ======================================================
-
-reserved = { WITH | MATCH | FETCH | UPDATE | DEFINE | UNDEFINE | REDEFINE | INSERT | PUT | DELETE
+// Reference. See typeql::is_reserved_keyword for implemented truth.
+eof_reserved = { SOI ~ reserved ~ EOI }
+reserved = { WITH | GIVEN | MATCH | FETCH | UPDATE | DEFINE | UNDEFINE | REDEFINE | INSERT | PUT | DELETE | END
            | ENTITY | RELATION | ATTRIBUTE | ROLE
            | ASC | DESC
            | STRUCT | FUN | RETURN
@@ -376,16 +404,10 @@ reserved = { WITH | MATCH | FETCH | UPDATE | DEFINE | UNDEFINE | REDEFINE | INSE
            | FIRST | LAST
            }
 
-unreserved = { ABS | CEIL | FLOOR | ROUND | LENGTH
-             | CHECK | FIRST
-             | COUNT | MAX | MIN | MEAN | MEDIAN | STD | SUM | LIST
-             | VALUE | SELECT | SORT | LIMIT | OFFSET | GROUP | LIKE | CONTAINS
-             | BOOLEAN | INTEGER | DOUBLE | DECIMAL | DATETIME_TZ | DATETIME | DATE | DURATION | STRING
-             }
-
 // QUERY COMMAND KEYWORDS
 
 WITH = @{ "with" ~ WB }
+GIVEN = @{ "given" ~ WB }
 MATCH = @{ "match" ~ WB }
 FETCH = @{ "fetch" ~ WB }
 DEFINE = @{ "define" ~ WB }
@@ -401,6 +423,8 @@ CHECK = @{ "check" ~ WB }
 FIRST = @{ "first" ~ WB }
 LAST = @{ "last" ~ WB }
 GROUPBY = @{ "groupby" ~ WB }
+
+END = @{ "end" ~ WB }
 
 // THING KIND KEYWORDS
 
@@ -448,8 +472,10 @@ annotation_category = ${ ANNOTATION_ABSTRACT
                        | ANNOTATION_CARD
                        | ANNOTATION_CASCADE
                        | ANNOTATION_DISTINCT
+                       | ANNOTATION_DOC
                        | ANNOTATION_INDEPENDENT
                        | ANNOTATION_KEY
+                       | ( ANNOTATION_META ~ PAREN_OPEN ~ quoted_string_literal ~ PAREN_CLOSE )
                        | ANNOTATION_RANGE
                        | ANNOTATION_REGEX
                        | ANNOTATION_SUBKEY
@@ -467,6 +493,8 @@ ANNOTATION_UNIQUE = @{ "@unique" ~ WB }
 
 // parametrized
 ANNOTATION_CARD = @{ "@card" ~ WB }
+ANNOTATION_DOC = @{ "@doc" ~ WB }
+ANNOTATION_META = @{ "@meta" ~ WB }
 ANNOTATION_RANGE = @{ "@range" ~ WB }
 ANNOTATION_REGEX = @{ "@regex" ~ WB }
 ANNOTATION_SUBKEY = @{ "@subkey" ~ WB }
@@ -481,13 +509,18 @@ ISAX = @{ "isa!" ~ WB }
 LINKS = @{ "links" ~ WB }
 HAS = @{ "has" ~ WB }
 VALUE = @{ "value" ~ WB }
+
+// GENERAL CONSTRAINTS
 IS = @{ "is" ~ WB }
+ISSET = @{ "isset" }
 
 // PATTERN KEYWORDS
 
 OR = @{ "or" ~ WB }
 NOT = @{ "not" ~ WB }
 TRY = @{ "try" ~ WB }
+IF = @{ "if" ~ WB }
+THEN = @{ "then" ~ WB }
 
 // COMPARATOR KEYWORDS
 
@@ -514,12 +547,19 @@ POWER = @{ "^" }
 MODULO = @{ "%" }
 
 // Incomplete list of function names usable in expressions. The 'expression_function_name' rule references all function names.
-builtin_func_name = ${ ABS | CEIL | FLOOR | ROUND | LENGTH | MAX | MIN }
+builtin_func_name = ${ ABS
+                     | CEIL | FLOOR | ROUND
+                     | LEN
+                     | MAX | MIN
+                     | LABEL | IID
+                     }
 ABS = @{ "abs" ~ WB }
 CEIL = @{ "ceil" ~ WB }
 FLOOR = @{ "floor" ~ WB }
-LENGTH = @{ "length" ~ WB }
+LEN = @{ "len" ~ WB }
 ROUND = @{ "round" ~ WB }
+
+NAMESPACE_SEP = @{ "::" }
 
 // GROUP AND AGGREGATE QUERY KEYWORDS
 
@@ -554,15 +594,15 @@ TRUE = @{ "true" ~ WB }
 FALSE = @{ "false" ~ WB }
 
 integer_literal = @{ ASCII_DIGIT+ }
-decimal_literal = @{ ASCII_DIGIT+ ~ "." ~ ASCII_DIGIT+ ~ "dec" }
-double_literal = @{ ASCII_DIGIT+ ~ "." ~ ASCII_DIGIT+ ~ ( ^"e" ~ sign? ~ integer_literal )? }
+decimal_literal = @{ ASCII_DIGIT+ ~ ( "." ~ ASCII_DIGIT+ )? ~ "dec" }
+double_literal = @{ ASCII_DIGIT+ ~ ( ( "." ~ ASCII_DIGIT+ )? ~ ^"e" ~ sign? ~ integer_literal | "." ~ ASCII_DIGIT+ ) }
 numeric_literal = @{ double_literal | integer_literal }
 
 date_literal = ${ date_fragment ~ WB }
 datetime_literal = ${ date_fragment ~ "T" ~ time ~ WB }
 datetime_tz_literal = ${ date_fragment ~ "T" ~ time ~ ( " " ~ iana_timezone | iso8601_timezone_offset ) ~ WB }
 
-duration_literal = ${ "P" ~ ( duration_weeks | duration_date ~ ( "T" ~ duration_time )? | "T" ~ duration_time ) ~ WB}
+duration_literal = ${ "P" ~ ( duration_weeks | duration_date ~ ( "T" ~ duration_time )? | "T" ~ duration_time ) ~ WB }
 
 quoted_string_literal = @{ "\"" ~ ( !"\"" ~ !"\\" ~ ANY | escape_seq )* ~ "\""
                          | "'" ~ ( !"'" ~ !"\\" ~ ANY | escape_seq )* ~ "'" }
@@ -586,31 +626,14 @@ ARROW = _{ "->" }
 
 // FRAGMENTS OF KEYWORDS =======================================================
 
-IDENTIFIER_CHAR = @{ ASCII_ALPHA
-                   | '\u{00C0}'..'\u{00D6}'
-                   | '\u{00D8}'..'\u{00F6}'
-                   | '\u{00F8}'..'\u{02FF}'
-                   | '\u{0370}'..'\u{037D}'
-                   | '\u{037F}'..'\u{1FFF}'
-                   | '\u{200C}'..'\u{200D}'
-                   | '\u{2070}'..'\u{218F}'
-                   | '\u{2C00}'..'\u{2FEF}'
-                   | '\u{3001}'..'\u{D7FF}'
-                   | '\u{F900}'..'\u{FDCF}'
-                   | '\u{FDF0}'..'\u{FFFD}'
-                   }
-IDENTIFIER_CONNECTOR = @{ "_"
-                        | "-"
-                        | "\u{00B7}"
-                        | '\u{0300}'..'\u{036F}'
-                        | '\u{203F}'..'\u{2040}'
-                        }
+IDENTIFIER_START = @{ XID_START }
+IDENTIFIER_CONTINUE = @{ "-" | XID_CONTINUE }
 
-IDENTIFIER_LABEL_H = @{ IDENTIFIER_CHAR }
-IDENTIFIER_LABEL_T = @{ IDENTIFIER_LABEL_H | ASCII_DIGIT | IDENTIFIER_CONNECTOR }
+IDENTIFIER_LABEL_H = @{ "_" | IDENTIFIER_START }
+IDENTIFIER_LABEL_T = @{ IDENTIFIER_CONTINUE }
 
-IDENTIFIER_VAR_H = @{ IDENTIFIER_CHAR | ASCII_DIGIT }
-IDENTIFIER_VAR_T = @{ IDENTIFIER_VAR_H | IDENTIFIER_CONNECTOR }
+IDENTIFIER_VAR_H = @{ IDENTIFIER_START | ASCII_DIGIT }
+IDENTIFIER_VAR_T = @{ IDENTIFIER_CONTINUE }
 
 date_fragment = ${ year ~ "-" ~ month ~ "-" ~ day }
 month = @{ "0" ~ ( '1'..'9' ) | "10" | "11" | "12" }
@@ -646,7 +669,7 @@ duration_seconds = ${ numeric_literal ~ "S" }
 
 escape_seq = @{ "\\" ~ ANY }
 
-WB = _{ &( !IDENTIFIER_CONNECTOR ~ PUNCTUATION | WHITESPACE | COMMENT | EOI ) } // Word boundary
+WB = _{ !IDENTIFIER_CONTINUE } // Word boundary
 
 COMMENT = _{ "#" ~ ( !NEWLINE ~ ANY )* ~ ( NEWLINE | EOI ) }
 WHITESPACE = _{ " " | "\t" | "\r" | "\n" }

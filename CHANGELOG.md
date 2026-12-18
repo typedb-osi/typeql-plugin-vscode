@@ -1,6 +1,13 @@
 # Change Log
 All notable changes to the "TypeQL Syntax Highlighter" extension will be documented in this file.
 
+## [v0.4.5]
+### Changed
+- Update grammar to TypeQL 3.15: add `with`, `given`, `end`, `links`, `alias`, `label`, `groupby`, `isset`, `if`, `then`, `@doc` and `@meta`
+- Highlight decimal, exponent, iid, date, datetime, datetime-tz and duration literals
+- Replace `length` with `len`; drop 2.x keywords `type`, `abstract` and `regex`
+- Stop highlighting keywords and numbers inside hyphenated identifiers and variables
+
 ## [v0.4.4]
 ### Added
 - Add guides for maintaining TypeQL grammar and mapping PEST to TextMate syntax
